@@ -50,18 +50,17 @@ Without `scheduleOnRN`, the callback would try to execute on the UI thread and c
 
 ---
 
-## cancelAnimation
+## Replacing a Running Animation
 
-Cancel any running animation before starting a new one. This prevents animations from fighting each other.
+Set the new one. A shared value holds one animation at a time, so setting it replaces the old one, and a spring that replaces a spring keeps its velocity if it points toward the new target. Calling `cancelAnimation` first throws that velocity away: use it only to stop a value where it is.
 
 ```tsx
 useAnimatedReaction(
   () => left.get(),
   (curr, prev) => {
-    if (curr !== prev && curr !== 0) {
-      cancelAnimation(scale);
+    if (prev !== null && curr !== prev) {
       scale.set(0);
-      scale.set(withSpring(1, { mass: 0.5 }));
+      scale.set(withSpring(1, { dampingRatio: 0.8 }));
     }
   },
 );
@@ -142,28 +141,25 @@ const scrollHandler = useAnimatedScrollHandler({
   },
 });
 
-<Animated.ScrollView
-  onScroll={scrollHandler}
-  scrollEventThrottle={16}
-/>
+<Animated.ScrollView onScroll={scrollHandler} />
 ```
 
 ---
 
-## useScrollViewOffset
+## useScrollOffset
 
 A simpler way to track scroll position.
 
 ```tsx
 const scrollRef = useAnimatedRef<Animated.ScrollView>();
-const scrollOffset = useScrollViewOffset(scrollRef);
+const scrollOffset = useScrollOffset(scrollRef);
 
 <Animated.ScrollView ref={scrollRef}>
   {/* content */}
 </Animated.ScrollView>
 ```
 
-The hook returns a shared value that updates automatically.
+The hook returns a shared value that updates automatically. (`useScrollViewOffset` is its old, deprecated name.)
 
 ---
 
@@ -201,11 +197,13 @@ import { measure, useAnimatedRef } from 'react-native-reanimated';
 
 const viewRef = useAnimatedRef<View>();
 
-const gesture = Gesture.Tap().onBegin(() => {
-  const layout = measure(viewRef);
-  if (layout) {
-    // layout.x, layout.y, layout.width, layout.height
-  }
+const gesture = useTapGesture({
+  onBegin: () => {
+    const layout = measure(viewRef);
+    if (layout) {
+      // layout.x, layout.y, layout.width, layout.height
+    }
+  },
 });
 
 <Animated.View ref={viewRef} />
@@ -219,10 +217,10 @@ const gesture = Gesture.Tap().onBegin(() => {
 
 ```tsx
 // ✗ Bad: creates function every frame
-.onUpdate(() => {
+onUpdate: (event) => {
   const helper = (x) => x * 2;
   translateX.set(helper(event.translationX));
-});
+},
 
 // ✓ Good: function defined outside
 const double = (x: number) => {
@@ -230,9 +228,9 @@ const double = (x: number) => {
   return x * 2;
 };
 
-.onUpdate((event) => {
+onUpdate: (event) => {
   translateX.set(double(event.translationX));
-});
+},
 ```
 
 ### Use useDerivedValue for computed values
@@ -256,6 +254,18 @@ const rStyle = useAnimatedStyle(() => {
 
 ---
 
+## Traps
+
+- **Capture happens when the worklet is created.** A `const` declared below it is silently `undefined` inside. Declare constants above.
+- **Mark helpers of helpers too.** An unmarked function crashes with "Tried to synchronously call a Remote Function". Jest runs worklets inline and stays green. Keep helpers at module level.
+- **`withTiming(x)` when the value is already `x` finishes at once.** Do not use it as a clock; use `withDelay`.
+- **Return the same style keys in every branch.** A key you stop returning keeps its last value on the native view.
+- **Never write a shared value inside the derived value that reads it.** It triggers itself for ever.
+- **`scheduleOnRN` passes copies.** Compare ids, not object identity.
+- **Two things that move together read one value.** One that follows through a reaction is a frame late.
+
+---
+
 ## Key Takeaways
 
 - Animations run on the UI thread, React runs on the JS thread
@@ -263,5 +273,5 @@ const rStyle = useAnimatedStyle(() => {
 - Use `.get()` and `.set()` for React Compiler compatibility
 - Mark UI thread functions with 'worklet'
 - Use `scheduleOnRN` from `react-native-worklets` to call JavaScript from the UI thread
-- Cancel animations before starting new ones
+- Set a new animation over the old one; `cancelAnimation` only to stop
 - Clamp scroll values on iOS to handle bounce

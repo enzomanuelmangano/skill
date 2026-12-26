@@ -1,6 +1,6 @@
 ---
 name: reactiive
-description: React Native animation craft. Patterns for Reanimated, Gesture Handler, and Skia that make mobile interfaces feel alive. Use when building gestures, transitions, or any motion in React Native.
+description: React Native animation craft. Patterns for Reanimated 4, Gesture Handler 3 and Skia 3 that make mobile interfaces feel alive, with a designed reduced-motion path. Use when building gestures, transitions, or any motion in React Native. For dropped frames, slow launches or measuring, use react-native-performance.
 ---
 
 # React Native Animation Craft
@@ -35,6 +35,8 @@ const rStyle = useAnimatedStyle(() => ({
 The shared value holds the data. The animated style transforms it into properties. The Animated.View renders it.
 
 Once you get this, everything else is just variations.
+
+**Versions:** the examples are written for Reanimated 4, Gesture Handler 3 and Skia 3 (package `react-native-skia`; earlier versions are `@shopify/react-native-skia`). Where an older version differs, the reference file says so.
 
 **Note:** Use `.get()` and `.set()` instead of `.value` for React Compiler compatibility.
 
@@ -98,16 +100,15 @@ Like useEffect for the UI thread. It watches a shared value and fires a callback
 useAnimatedReaction(
   () => left.get(),
   (curr, prev) => {
-    if (curr !== prev && curr !== 0) {
-      cancelAnimation(scale);
+    if (prev !== null && curr !== prev) {
       scale.set(0);
-      scale.set(withSpring(1, { mass: 0.5 }));
+      scale.set(withSpring(1, { dampingRatio: 0.8 }));
     }
   },
 );
 ```
 
-The check for `curr !== 0` prevents firing on mount. Cancel any running animation before starting a new one.
+`prev` is `null` on the first run, so the check skips the mount. Always compare with `prev`: without it the reaction runs on every frame its inputs change. There is no need for `cancelAnimation`: setting a shared value replaces the running animation. Here `scale.set(0)` restarts from rest; a spring set directly over a running spring keeps its velocity, if it points toward the new target.
 
 ---
 
@@ -163,6 +164,20 @@ const rawProgress = offset / maxOffset;
 progress.set(clamp(rawProgress, 0, 1));
 ```
 
+### Layout Props in an Animated Style
+
+`width`, `height`, `top`, `left`, `margin` and `padding` go through a layout commit on every frame. Move and scale instead, or clip a full-size child and translate it.
+
+```tsx
+// ✗ A layout commit per frame
+useAnimatedStyle(() => ({ width: `${progress.get() * 100}%` }));
+
+// ✓ Slide a full-width bar inside a clipping track
+useAnimatedStyle(() => ({
+  transform: [{ translateX: (progress.get() - 1) * trackWidth }],
+}));
+```
+
 ### Timing for Transforms
 
 Timing animations on transforms feel robotic. Use springs.
@@ -177,14 +192,14 @@ scale.set(withSpring(1.2));
 
 ### Missing Velocity
 
-When ending gestures, pass the velocity. Without it, the animation feels disconnected.
+When ending gestures, pass the velocity. Without it, the animation feels disconnected. Since Reanimated 4.4 only velocity toward the target counts; away from it, the spring starts from rest.
 
 ```tsx
-.onFinalize((event) => {
+onDeactivate: (event) => {
   translateX.set(withSpring(0, {
     velocity: event.velocityX,
   }));
-});
+},
 ```
 
 ---
@@ -236,13 +251,14 @@ Pan gestures jump back to start on new touches. The solution: save position at g
 const translateX = useSharedValue(0);
 const context = useSharedValue({ x: 0 });
 
-const panGesture = Gesture.Pan()
-  .onBegin(() => {
+const panGesture = usePanGesture({
+  onBegin: () => {
     context.set({ x: translateX.get() });
-  })
-  .onUpdate((event) => {
+  },
+  onUpdate: (event) => {
     translateX.set(event.translationX + context.get().x);
-  });
+  },
+});
 ```
 
 ---
@@ -335,6 +351,12 @@ const AnimatedImage = Animated.createAnimatedComponent(Image);
 
 Use `containedTransparentModal` presentation for the detail screen.
 
+In Reanimated 4 shared transitions sit behind a static flag that is off by default, and without it the tag does nothing and says nothing. Turn it on in `package.json` and rebuild the native app:
+
+```json
+"reanimated": { "staticFeatureFlags": { "ENABLE_SHARED_ELEMENT_TRANSITIONS": true } }
+```
+
 ---
 
 ## The Magic Button
@@ -352,8 +374,15 @@ const rotate = useDerivedValue(() => {
   return withTiming(isTouched.get() ? Math.PI * 2 : 0, { duration: 1000 });
 });
 
+// Pass the shared value itself. `rotate.get()` inside JSX is read once, when
+// React renders, and nothing would move
+const transform = useDerivedValue(() => [
+  { scale: scale.get() },
+  { rotate: rotate.get() },
+]);
+
 <Canvas style={{ width: realWidth, height: realHeight }}>
-  <Group origin={vec(centerX, centerY)} transform={[{ rotate: rotate.get() }]}>
+  <Group origin={vec(centerX, centerY)} transform={transform}>
     <RoundedRect x={realX} y={realY} width={width} height={height} r={width / 2}>
       <SweepGradient c={center} colors={['cyan', 'magenta', 'yellow', 'cyan']} />
       <BlurMask blur={20} style="solid" />
@@ -420,7 +449,8 @@ Decisions made once, applied everywhere. The app feels cohesive because it is.
 - [skia-patterns.md](skia-patterns.md) - Canvas, shaders, paths, blur
 - [sequences.md](sequences.md) - Layout animations, keyframes, stagger
 - [text-animations.md](text-animations.md) - ReText, AnimateableText, Skia Text
-- [worklets.md](worklets.md) - Threading, scheduleOnRN
+- [worklets.md](worklets.md) - Threading, scheduleOnRN, traps
+- [reduced-motion.md](reduced-motion.md) - The other half of every animation
 - [design-engineering.md](design-engineering.md) - Philosophy, craft
 
 ---
@@ -429,6 +459,6 @@ Decisions made once, applied everywhere. The app feels cohesive because it is.
 
 - [Reanimated Docs](https://docs.swmansion.com/react-native-reanimated/)
 - [React Native Skia](https://shopify.github.io/react-native-skia/)
-- [pressto](https://github.com/nicksenger/pressto) - Animated touchables
+- [pressto](https://github.com/enzomanuelmangano/pressto) - Animated touchables
 - [Redash](https://wcandillon.gitbook.io/redash) - ReText, utilities
 - [AnimateableText](https://github.com/axelra-ag/react-native-animateable-text) - Shared value text

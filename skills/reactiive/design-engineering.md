@@ -19,19 +19,20 @@ The test: can you remove the animation without the interaction feeling broken? I
 Every touch needs acknowledgment. The gap between tap and response is where trust lives.
 
 ```tsx
-const panGesture = Gesture.Pan()
-  .onBegin(() => {
+const panGesture = usePanGesture({
+  onBegin: () => {
     // Immediate: user knows they're in control
     scale.set(withSpring(0.96, { duration: 100 }));
-  })
-  .onUpdate((event) => {
+  },
+  onUpdate: (event) => {
     // Continuous: element follows finger
     translateX.set(event.translationX + context.get().x);
-  })
-  .onFinalize(() => {
+  },
+  onFinalize: () => {
     // Resolution: spring back or snap to target
     scale.set(withSpring(1));
-  });
+  },
+});
 ```
 
 Three phases: acknowledge, track, resolve. Miss any and the interaction feels hollow.
@@ -40,7 +41,7 @@ Three phases: acknowledge, track, resolve. Miss any and the interaction feels ho
 
 ## Scale for Touch Feedback
 
-Scale is the most reliable touch feedback in React Native. It works everywhere, it's cheap to compute, and users instinctively understand it.
+Scale is the most reliable touch feedback in React Native. It's cheap to compute, and users instinctively understand it. Two exceptions: text is drawn once and resampled, so it goes soft while it scales, and a scaled parent can blur a Skia canvas. Fade those instead.
 
 ```tsx
 const scale = useDerivedValue(() => {
@@ -86,11 +87,12 @@ When navigating between screens, ask: what persists?
 If a card opens into a detail view, the card image should morph — not disappear and reappear. This continuity tells users they're going deeper, not somewhere else.
 
 ```tsx
-// The image stays constant, the container transforms
+// Laid out at full size once, then scaled evenly: no layout work per frame.
+// If the aspect ratios differ, clip: unequal scaleX and scaleY stretch the image
 const rContainerStyle = useAnimatedStyle(() => ({
-  width: interpolate(progress.get(), [0, 1], [CARD_WIDTH, SCREEN_WIDTH]),
-  height: interpolate(progress.get(), [0, 1], [CARD_HEIGHT, SCREEN_HEIGHT]),
-  borderRadius: interpolate(progress.get(), [0, 1], [16, 0]),
+  transform: [
+    { scale: interpolate(progress.get(), [0, 1], [CARD_WIDTH / SCREEN_WIDTH, 1]) },
+  ],
 }));
 ```
 
@@ -209,6 +211,8 @@ const opacity = useDerivedValue(() => {
 });
 ```
 
+Stop the loop when the content arrives or the screen is hidden: on Android one moving view redraws the whole window. Under reduced motion, show the skeleton still.
+
 The pulsing skeleton tells users: "I'm working on it." Static spinners just say: "Wait."
 
 ---
@@ -237,7 +241,7 @@ Animations that feel good in the simulator often feel wrong on device. The frame
 Before shipping:
 1. Test on a real device
 2. Test on a slower device
-3. Test with reduced motion enabled
+3. Test with reduced motion enabled ([reduced-motion.md](reduced-motion.md))
 4. Watch someone else use it
 
 What feels obvious to you might confuse someone else.

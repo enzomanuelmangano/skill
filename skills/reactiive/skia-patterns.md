@@ -9,7 +9,7 @@ Skia is the signature of memorable animations. More than 50% of the most memorab
 All Skia components must be rendered inside a **Canvas**. You cannot put normal React Native components inside a Canvas, and you cannot put Skia elements outside one.
 
 ```tsx
-import { Canvas, RoundedRect } from '@shopify/react-native-skia';
+import { Canvas, RoundedRect } from 'react-native-skia';
 
 <Canvas style={{ height: 100, width: 100 }}>
   <RoundedRect
@@ -51,7 +51,7 @@ The origin (0, 0) is at the top-left corner of the Canvas.
 A SweepGradient creates colors that radiate from a center point in a circular pattern.
 
 ```tsx
-import { RoundedRect, SweepGradient, vec } from '@shopify/react-native-skia';
+import { RoundedRect, SweepGradient, vec } from 'react-native-skia';
 
 const center = { x: width / 2, y: height / 2 };
 
@@ -72,7 +72,7 @@ Place the SweepGradient as a child of the shape you want to fill.
 A BlurMask blurs the content of its parent element, creating that soft glow effect.
 
 ```tsx
-import { BlurMask } from '@shopify/react-native-skia';
+import { BlurMask } from 'react-native-skia';
 
 <RoundedRect x={0} y={0} width={width} height={height} r={width / 2}>
   <SweepGradient c={center} colors={['cyan', 'magenta', 'yellow', 'cyan']} />
@@ -123,13 +123,14 @@ const scale = useDerivedValue(() => {
   return withSpring(isTouched.get() ? 1.2 : 1);
 });
 
-const tapGesture = Gesture.Tap()
-  .onBegin(() => {
+const tapGesture = useTapGesture({
+  onBegin: () => {
     isTouched.set(true);
-  })
-  .onFinalize(() => {
+  },
+  onFinalize: () => {
     isTouched.set(false);
-  });
+  },
+});
 ```
 
 ---
@@ -159,7 +160,7 @@ Important: Skia uses radians, not degrees. A full rotation is Math.PI * 2.
 By default, rotation happens around point (0, 0). Specify the origin prop on the Group to rotate around a different point.
 
 ```tsx
-import { Group, vec } from '@shopify/react-native-skia';
+import { Group, vec } from 'react-native-skia';
 
 <Group
   origin={vec(realX + width / 2, realY + height / 2)}
@@ -181,6 +182,8 @@ Calculate the origin from the position and dimensions of the element.
 The Canvas is much larger than the visible element because of the external padding. Tapping anywhere on the Canvas triggers the gesture.
 
 The solution: **react-native-skia-gesture** lets you create touchable Skia elements.
+
+Version 0.4 still imports `@shopify/react-native-skia`. With the `react-native-skia` package, put a `GestureDetector` on a view the size of the button instead.
 
 ```tsx
 import Touchable, { useGestureHandler } from 'react-native-skia-gesture';
@@ -224,7 +227,7 @@ const tapGesture = useGestureHandler({
 ## Linear Gradients
 
 ```tsx
-import { LinearGradient, Rect, vec } from '@shopify/react-native-skia';
+import { LinearGradient, Rect, vec } from 'react-native-skia';
 
 <Rect x={0} y={0} width={200} height={200}>
   <LinearGradient
@@ -242,12 +245,14 @@ import { LinearGradient, Rect, vec } from '@shopify/react-native-skia';
 Draw and animate along custom paths.
 
 ```tsx
-import { Canvas, Path, Skia } from '@shopify/react-native-skia';
+import { Canvas, Path, Skia } from 'react-native-skia';
 
-const path = Skia.Path.Make();
-path.moveTo(0, 0);
-path.lineTo(100, 100);
-path.lineTo(200, 0);
+// In Skia 3 a path cannot be changed once made. A builder makes it
+const path = Skia.PathBuilder.Make()
+  .moveTo(0, 0)
+  .lineTo(100, 100)
+  .lineTo(200, 0)
+  .build();
 
 <Canvas style={{ width: 200, height: 100 }}>
   <Path
@@ -267,10 +272,10 @@ Create paths that update reactively based on shared values.
 
 ```tsx
 const animatedPath = useDerivedValue(() => {
-  const path = Skia.Path.Make();
-  path.moveTo(0, center);
-  path.lineTo(progress.get() * width, center);
-  return path;
+  return Skia.PathBuilder.Make()
+    .moveTo(0, center)
+    .lineTo(progress.get() * width, center)
+    .build();
 });
 
 <Canvas style={{ width, height }}>
@@ -282,28 +287,28 @@ const animatedPath = useDerivedValue(() => {
 
 ## usePathValue
 
-When you need to update a path every frame, `usePathValue` is optimized for this. It reuses the same path object instead of creating new ones.
+When you need to update a path every frame, `usePathValue` is optimized for this. It gives you a builder to fill, reuses it on every frame, and stores the finished path. (Before Skia 2.6 the callback receives the path itself.)
 
 ```tsx
-import { usePathValue, Path } from '@shopify/react-native-skia';
+import { usePathValue, Path } from 'react-native-skia';
 
-const path = usePathValue(skPath => {
+const path = usePathValue(builder => {
   'worklet';
 
-  // skPath is reused — just modify it
+  // The builder is reused and starts empty: just draw into it
   for (let i = 0; i < N_POINTS; i++) {
     const x = Math.cos(i * angle.value) * radius;
     const y = Math.sin(i * angle.value) * radius;
-    skPath.addCircle(x, y, pointRadius);
+    builder.addCircle(x, y, pointRadius);
   }
-
-  return skPath;
 });
 
 <Canvas style={{ flex: 1 }}>
   <Path path={path} color="white" />
 </Canvas>
 ```
+
+It runs on every frame while mounted, even when nothing changes. For a path that changes only sometimes, use `useDerivedValue` with a builder.
 
 Use `usePathValue` when:
 - Drawing many points/shapes that update every frame
@@ -314,12 +319,23 @@ The worklet runs on the UI thread, so it doesn't block JavaScript.
 
 ---
 
-## Picture (GPU Caching)
+## Picture
 
-For complex drawings that update every frame, `Picture` caches the result on the GPU. This is essential for performance with many draw calls.
+A `Picture` is a recorded list of draw calls. It lets one worklet draw a scene of any size, with no React component per shape, which is what makes hundreds of moving shapes possible.
+
+It is **not** a bitmap: every frame that shows it runs all its draws again, blurs included. For a layer that does not change, draw it once into an image and show the image:
 
 ```tsx
-import { Canvas, Picture, Skia } from '@shopify/react-native-skia';
+const surface = Skia.Surface.MakeOffscreen(width * dpr, height * dpr)!;
+const canvas = surface.getCanvas();
+canvas.scale(dpr, dpr);
+drawStaticLayer(canvas);
+surface.flush();
+const layer = surface.makeImageSnapshot(); // draw it at width × height
+```
+
+```tsx
+import { Canvas, Picture, Skia } from 'react-native-skia';
 import { useDerivedValue } from 'react-native-reanimated';
 
 const picture = useDerivedValue(() => {
@@ -353,7 +369,7 @@ Use `Picture` when:
 - Performance is critical (60fps required)
 - Using low-level Skia APIs like `drawPoints`, `drawCircle` directly
 
-The picture is recorded once per frame and cached on the GPU.
+The picture is recorded again on every frame its inputs change.
 
 ---
 
@@ -409,7 +425,7 @@ This batches thousands of points into a single GPU call.
 Display images with GPU-accelerated effects.
 
 ```tsx
-import { Canvas, Fill, ImageShader, useImage } from '@shopify/react-native-skia';
+import { Canvas, Fill, ImageShader, useImage } from 'react-native-skia';
 
 const image = useImage(require('./photo.jpg'));
 
@@ -429,7 +445,7 @@ if (!image) return null;
 Blend two images with custom GLSL shaders. The shader runs on the GPU, processing all pixels in parallel.
 
 ```tsx
-import { Canvas, Fill, Shader, ImageShader, Skia, useImage } from '@shopify/react-native-skia';
+import { Canvas, Fill, Shader, ImageShader, Skia, useImage } from 'react-native-skia';
 
 const shaderSource = `
   uniform shader image1;
@@ -478,14 +494,14 @@ Build curves with **cubicTo**. Move to the start point, then specify two control
 
 ```tsx
 const bezierPath = useDerivedValue(() => {
-  const path = Skia.Path.Make();
-  path.moveTo(start.x, start.y);
-  path.cubicTo(
-    control1.x, control1.y,  // first control point
-    control2.x, control2.y,  // second control point
-    end.x, end.y             // end point
-  );
-  return path;
+  return Skia.PathBuilder.Make()
+    .moveTo(start.x, start.y)
+    .cubicTo(
+      control1.x, control1.y, // first control point
+      control2.x, control2.y, // second control point
+      end.x, end.y,           // end point
+    )
+    .build();
 });
 
 <Canvas style={{ width, height }}>
@@ -500,7 +516,7 @@ const bezierPath = useDerivedValue(() => {
 Use **ContourMeasure** to get points at specific distances along a path.
 
 ```tsx
-import { Skia } from '@shopify/react-native-skia';
+import { Skia } from 'react-native-skia';
 
 class PathGeometry {
   private contour: SkContourMeasure;
@@ -586,6 +602,12 @@ const path = Skia.Path.MakeFromSVGString(SharedPathString.get());
 
 ---
 
+## The First Draw Is the Slow One
+
+The GPU program for a new kind of drawing is compiled the first time it is drawn. If a canvas is slow to open once and fast after, that is what you see. The `react-native-performance` skill has the rules for warming it up.
+
+---
+
 ## Key Takeaways
 
 - Canvas is a special container — Skia elements only work inside it
@@ -595,5 +617,5 @@ const path = Skia.Path.MakeFromSVGString(SharedPathString.get());
 - Skia uses radians for rotation (Math.PI * 2 = full rotation)
 - Set transform origin explicitly for rotation around center
 - `usePathValue` for paths that update every frame
-- `Picture` for complex drawings with many shapes (GPU caching)
+- `Picture` for complex drawings with many shapes; an offscreen image for a layer that does not change
 - `drawPoints` batches thousands of points into one GPU call
