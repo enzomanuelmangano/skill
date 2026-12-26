@@ -92,9 +92,11 @@ This is more intuitive for UI work because you think in terms of "how long shoul
 
 Direct control over the physics simulation:
 
-- **mass** — Weight of the object (default: 1)
-- **stiffness** — Spring tension (default: 100)
-- **damping** — Friction (default: 10)
+- **mass** — Weight of the object (default: 4)
+- **stiffness** — Spring tension (default: 900)
+- **damping** — Friction (default: 120)
+
+These are the defaults of Reanimated 4, and together they are critically damped. Reanimated 3 had 1 / 100 / 10, which bounces; the exported `Reanimated3DefaultSpringConfig` brings it back. Set the three together. `{ mass: 0.5 }` alone keeps the other two and gives an overdamped, sluggish spring, not a lighter one.
 
 ```tsx
 withSpring(targetValue, {
@@ -115,8 +117,8 @@ Higher mass = slower response, more inertia.
 The most important spring parameter after dampingRatio. When a gesture ends, pass its velocity to create seamless motion.
 
 ```tsx
-const panGesture = Gesture.Pan()
-  .onFinalize((event) => {
+const panGesture = usePanGesture({
+  onDeactivate: (event) => {
     translateX.set(withSpring(0, {
       velocity: event.velocityX,
       dampingRatio: 1,
@@ -125,10 +127,13 @@ const panGesture = Gesture.Pan()
       velocity: event.velocityY,
       dampingRatio: 1,
     }));
-  });
+  },
+});
 ```
 
 Without velocity, the animation restarts from zero speed — disconnected from the gesture.
+
+Since Reanimated 4.4 (and 4.3.4), a velocity that points away from the target is ignored: the spring starts from rest. Earlier 4.x versions keep it, so the spring first carries on in that direction.
 
 ---
 
@@ -157,7 +162,7 @@ Useful for:
 ```tsx
 const snapPoints = [0, 100, 200];
 
-.onFinalize((event) => {
+onDeactivate: (event) => {
   const nearest = snapPoints.reduce((prev, curr) =>
     Math.abs(curr - translateX.get()) < Math.abs(prev - translateX.get()) ? curr : prev
   );
@@ -166,7 +171,7 @@ const snapPoints = [0, 100, 200];
     velocity: event.velocityX,
     dampingRatio: 1,
   }));
-});
+},
 ```
 
 ### Scale on Press
@@ -201,16 +206,15 @@ Springs are computed on the UI thread — they don't block JavaScript. However:
 
 - Avoid creating new spring configs inside callbacks
 - Reuse config objects when possible
-- Cancel running animations before starting new ones
+- Set the new spring straight over the old one: it inherits velocity that points toward the new target, which `cancelAnimation` would throw away
 
 ```tsx
 // ✓ Good: config outside
 const SPRING_CONFIG = { dampingRatio: 0.7, duration: 400 };
 
-.onFinalize(() => {
-  cancelAnimation(translateX);
+onFinalize: () => {
   translateX.set(withSpring(0, SPRING_CONFIG));
-});
+},
 ```
 
 ---

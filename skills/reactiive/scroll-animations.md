@@ -4,15 +4,15 @@ Scroll position is the input for some of the most satisfying animations. Track i
 
 ---
 
-## useScrollViewOffset
+## useScrollOffset
 
 The simplest way to track scroll position. Returns a shared value that updates automatically.
 
 ```tsx
-import { useAnimatedRef, useScrollViewOffset } from 'react-native-reanimated';
+import { useAnimatedRef, useScrollOffset } from 'react-native-reanimated';
 
 const scrollRef = useAnimatedRef<Animated.ScrollView>();
-const scrollOffset = useScrollViewOffset(scrollRef);
+const scrollOffset = useScrollOffset(scrollRef);
 
 <Animated.ScrollView ref={scrollRef} horizontal>
   {items.map((item, index) => (
@@ -45,7 +45,6 @@ const onScroll = useAnimatedScrollHandler({
 
 <Animated.ScrollView
   onScroll={onScroll}
-  scrollEventThrottle={16}
   onLayout={e => {
     scrollHeight.set(e.nativeEvent.layout.height);
   }}
@@ -83,7 +82,7 @@ const state = useDerivedValue(() => {
 
 // Use state to drive UI changes
 const rStyle = useAnimatedStyle(() => ({
-  width: withTiming(state.get() === 'expanded' ? 200 : 80),
+  transform: [{ scale: withTiming(state.get() === 'expanded' ? 1 : 0.8) }],
   opacity: withTiming(state.get() === 'idle' ? 1 : 0),
 }));
 ```
@@ -173,12 +172,14 @@ const scrollToIndex = (index: number) => {
 
 ## Progress Bar from Scroll
 
-Map scroll progress directly to a width percentage.
+Slide a full-width bar inside a clipping track. Animating `width` would run a layout commit on every scroll frame.
 
 ```tsx
 const rProgressBarStyle = useAnimatedStyle(() => ({
-  width: `${progress.get() * 100}%`,
+  transform: [{ translateX: (progress.get() - 1) * trackWidth }],
 }));
 
-<Animated.View style={[styles.progressBar, rProgressBarStyle]} />
+<View style={[styles.track, { width: trackWidth, overflow: 'hidden' }]}>
+  <Animated.View style={[styles.progressBar, rProgressBarStyle]} />
+</View>
 ```

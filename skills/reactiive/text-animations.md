@@ -82,7 +82,7 @@ import {
   useFont,
   vec,
   SweepGradient,
-} from '@shopify/react-native-skia';
+} from 'react-native-skia';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
 const sfProBold = require('./assets/fonts/SF-Pro-Rounded-Bold.otf');
@@ -154,7 +154,7 @@ Numbers have different widths. Animating from 5 to 100 makes the container jump 
 | **Animateable Text** | Production apps, need full Text API |
 | **Skia Text** | Gradients, shaders, advanced effects |
 
-Start with **ReText**. Move to **Animateable Text** for production. Reach for **Skia** when you need visual effects.
+**ReText** is fine for a prototype. Use **Animateable Text** in production. Reach for **Skia** when you need visual effects.
 
 ---
 
@@ -257,37 +257,35 @@ const AnimatedDigit = ({ digit, height, width, textStyle }) => {
 Each character animates with a delay, creating a wave effect.
 
 ```tsx
-const StaggeredText = ({ text, delay = 0, fontSize = 50 }) => {
-  const progress = useSharedValue(0);
+// One component per character: a hook cannot be called inside `map`
+const StaggeredCharacter = ({ char, index, progress, delay, style }) => {
+  const rStyle = useAnimatedStyle(() => {
+    const shown = withDelay(
+      index * 40 + delay,
+      withSpring(progress.get(), { duration: 350, dampingRatio: 1 }),
+    );
+    return { opacity: shown };
+  });
 
-  const animate = () => progress.set(1);
-
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-      {text.split('').map((char, index) => {
-        const delayedProgress = useDerivedValue(() => {
-          const delayMs = index * 40 + delay;
-          return withDelay(
-            delayMs,
-            withSpring(progress.get(), {
-              duration: 350,
-              dampingRatio: 2.8,
-            })
-          );
-        });
-
-        return (
-          <StaggeredDigit
-            key={index}
-            digit={char}
-            progress={delayedProgress}
-            fontSize={fontSize}
-          />
-        );
-      })}
-    </View>
-  );
+  return <Animated.Text style={[style, rStyle]}>{char}</Animated.Text>;
 };
+
+const StaggeredText = ({ text, progress, delay = 0, style }) => (
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+    {text.split('').map((char, index) => (
+      <StaggeredCharacter
+        key={index}
+        char={char}
+        index={index}
+        progress={progress}
+        delay={delay}
+        style={style}
+      />
+    ))}
+  </View>
+);
+
+// progress.set(1) starts the wave
 ```
 
 ---

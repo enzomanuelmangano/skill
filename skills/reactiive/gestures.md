@@ -89,17 +89,21 @@ const HighlightButton = createAnimatedPressable(progress => {
 
 ## Setting Up the Pan Gesture
 
-Wrap your view with GestureDetector and define a gesture using Gesture.Pan(). The onUpdate callback gives you translationX and translationY values.
+The examples use the hooks of Gesture Handler 3. The builder (`Gesture.Pan().onUpdate(...)`) is deprecated there; on Gesture Handler 2 it is the only API, with `onStart` and `onEnd` where the hooks have `onActivate` and `onDeactivate`.
+
+Wrap your view with GestureDetector and define a gesture with `usePanGesture`. The onUpdate callback gives you translationX and translationY values.
 
 ```tsx
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 
 const translateX = useSharedValue(0);
 const translateY = useSharedValue(0);
 
-const panGesture = Gesture.Pan().onUpdate((event) => {
-  translateX.set(event.translationX);
-  translateY.set(event.translationY);
+const panGesture = usePanGesture({
+  onUpdate: (event) => {
+    translateX.set(event.translationX);
+    translateY.set(event.translationY);
+  },
 });
 
 const rStyle = useAnimatedStyle(() => ({
@@ -129,14 +133,15 @@ const translateX = useSharedValue(0);
 const translateY = useSharedValue(0);
 const context = useSharedValue({ x: 0, y: 0 });
 
-const panGesture = Gesture.Pan()
-  .onBegin(() => {
+const panGesture = usePanGesture({
+  onBegin: () => {
     context.set({ x: translateX.get(), y: translateY.get() });
-  })
-  .onUpdate((event) => {
+  },
+  onUpdate: (event) => {
     translateX.set(event.translationX + context.get().x);
     translateY.set(event.translationY + context.get().y);
-  });
+  },
+});
 ```
 
 ---
@@ -148,18 +153,19 @@ Track whether the user is currently dragging with a shared value. Use it to deri
 ```tsx
 const isDragging = useSharedValue(false);
 
-const panGesture = Gesture.Pan()
-  .onBegin(() => {
+const panGesture = usePanGesture({
+  onBegin: () => {
     isDragging.set(true);
     context.set({ x: translateX.get(), y: translateY.get() });
-  })
-  .onUpdate((event) => {
+  },
+  onUpdate: (event) => {
     translateX.set(event.translationX + context.get().x);
     translateY.set(event.translationY + context.get().y);
-  })
-  .onFinalize(() => {
+  },
+  onFinalize: () => {
     isDragging.set(false);
-  });
+  },
+});
 
 const rotate = useDerivedValue(() => {
   return withSpring(isDragging.get() ? '45deg' : '0deg');
@@ -174,7 +180,7 @@ const scale = useDerivedValue(() => {
 
 ## The Tap Gesture
 
-Use Gesture.Tap() for tap interactions. The onBegin callback gives you the x and y coordinates of the tap.
+Use `useTapGesture` for tap interactions. The onBegin callback gives you the x and y coordinates of the tap.
 
 ```tsx
 const CIRCLE_RADIUS = 30;
@@ -182,10 +188,12 @@ const CIRCLE_RADIUS = 30;
 const left = useSharedValue(0);
 const top = useSharedValue(0);
 
-const tapGesture = Gesture.Tap().onBegin((event) => {
-  // Subtract radius to center the circle on the tap point
-  left.set(event.x - CIRCLE_RADIUS);
-  top.set(event.y - CIRCLE_RADIUS);
+const tapGesture = useTapGesture({
+  onBegin: (event) => {
+    // Subtract radius to center the circle on the tap point
+    left.set(event.x - CIRCLE_RADIUS);
+    top.set(event.y - CIRCLE_RADIUS);
+  },
 });
 ```
 
@@ -201,14 +209,16 @@ const top = useSharedValue(0);
 const previousLeft = useSharedValue(0);
 const previousTop = useSharedValue(0);
 
-const tapGesture = Gesture.Tap().onBegin((event) => {
-  // Save current as previous BEFORE updating
-  previousLeft.set(left.get());
-  previousTop.set(top.get());
+const tapGesture = useTapGesture({
+  onBegin: (event) => {
+    // Save current as previous BEFORE updating
+    previousLeft.set(left.get());
+    previousTop.set(top.get());
 
-  // Then update current
-  left.set(event.x - CIRCLE_RADIUS);
-  top.set(event.y - CIRCLE_RADIUS);
+    // Then update current
+    left.set(event.x - CIRCLE_RADIUS);
+    top.set(event.y - CIRCLE_RADIUS);
+  },
 });
 ```
 
@@ -233,9 +243,13 @@ const animatedTop = useDerivedValue(() => {
   });
 });
 
+// Translate, do not animate left and top: those are layout props, and each
+// frame would go through a layout commit
 const rMagicCircleStyle = useAnimatedStyle(() => ({
-  left: animatedLeft.get(),
-  top: animatedTop.get(),
+  transform: [
+    { translateX: animatedLeft.get() },
+    { translateY: animatedTop.get() },
+  ],
 }));
 ```
 
@@ -253,16 +267,15 @@ const scale = useSharedValue(0);
 useAnimatedReaction(
   () => left.get(),
   (curr, prev) => {
-    if (curr !== prev && curr !== 0) {
-      cancelAnimation(scale);
+    if (prev !== null && curr !== prev) {
       scale.set(0);
-      scale.set(withSpring(1, { mass: 0.5 }));
+      scale.set(withSpring(1, { dampingRatio: 0.8 }));
     }
   },
 );
 ```
 
-The check for `curr !== 0` prevents the animation from firing on mount. Cancel any running animation before starting a new one.
+`prev` is `null` on the first run, so the check skips the mount. Always compare with `prev`: without it the reaction runs on every frame its inputs change. There is no need for `cancelAnimation`: setting a shared value replaces the running animation. Here `scale.set(0)` restarts from rest; a spring set directly over a running spring keeps its velocity, if it points toward the new target.
 
 ---
 
@@ -271,18 +284,19 @@ The check for `curr !== 0` prevents the animation from firing on mount. Cancel a
 Use withSpring in onFinalize to snap back to the origin with physics.
 
 ```tsx
-const panGesture = Gesture.Pan()
-  .onBegin(() => {
+const panGesture = usePanGesture({
+  onBegin: () => {
     context.set({ x: translateX.get(), y: translateY.get() });
-  })
-  .onUpdate((event) => {
+  },
+  onUpdate: (event) => {
     translateX.set(event.translationX + context.get().x);
     translateY.set(event.translationY + context.get().y);
-  })
-  .onFinalize(() => {
+  },
+  onFinalize: () => {
     translateX.set(withSpring(0));
     translateY.set(withSpring(0));
-  });
+  },
+});
 ```
 
 ---
@@ -291,11 +305,13 @@ const panGesture = Gesture.Pan()
 
 Pass the gesture velocity into the spring for natural momentum.
 
+Since Reanimated 4.4 (and 4.3.4), a velocity that points away from the target is ignored: the spring starts from rest. Earlier 4.x versions keep it, so the spring first carries on in that direction.
+
 ```tsx
-.onFinalize((event) => {
+onDeactivate: (event) => {
   translateX.set(withSpring(0, { velocity: event.velocityX }));
   translateY.set(withSpring(0, { velocity: event.velocityY }));
-})
+},
 ```
 
 ---
@@ -309,18 +325,19 @@ const App = () => {
   const context = useSharedValue({ x: 0, y: 0 });
   const isDragging = useSharedValue(false);
 
-  const panGesture = Gesture.Pan()
-    .onBegin(() => {
+  const panGesture = usePanGesture({
+    onBegin: () => {
       isDragging.set(true);
       context.set({ x: translateX.get(), y: translateY.get() });
-    })
-    .onUpdate((event) => {
+    },
+    onUpdate: (event) => {
       translateX.set(event.translationX + context.get().x);
       translateY.set(event.translationY + context.get().y);
-    })
-    .onFinalize(() => {
+    },
+    onFinalize: () => {
       isDragging.set(false);
-    });
+    },
+  });
 
   const rotate = useDerivedValue(() => {
     return withSpring(isDragging.get() ? '45deg' : '0deg');
