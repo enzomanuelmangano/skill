@@ -52,7 +52,7 @@ Skia ≥ 3.9 presents on its own thread; a compile there froze the picture while
 
 ### Count animated styles, gestures and reactions on a screen: each is a closure rebuilt in the UI runtime before its first call
 
-A mount schedules them in one batch, so they share one frame: 30–60 ms, mid-range Android. Measured. Unpacking on the JS thread (library patch) cut the longest hole on the heaviest screen 132 → 66 ms (median of 4), others by 0–11 ms. Without it: fewer hooks per row (inferred). On iOS it gained nothing (release build on a simulator, n = 6 per side), and with the app held on slow cores the heaviest screens opened later. Also keep offscreen Skia rendering out of the first frame: two images cost 60–75 ms of UI thread; render them on JS just before.
+A mount schedules them in one batch, so they share one frame: 30–60 ms, mid-range Android. Measured. Unpacking on the JS thread (library patch) cut the longest hole on the heaviest screen 132 → 66 ms (median of 4), others by 0–11 ms. Without it: fewer hooks per row (inferred). On iOS it showed no gain beyond the noise (release build on a simulator, n = 6 per side). Also keep offscreen Skia rendering out of the first frame: two images cost 60–75 ms of UI thread; render them on JS just before.
 
 ### Start an animation's clock at the first drawn frame, not at the call
 
